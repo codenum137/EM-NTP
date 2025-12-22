@@ -4,13 +4,96 @@ import numpy as np
 import matplotlib.pyplot as plt
 from sklearn.neighbors import NearestNeighbors
 from sklearn.feature_selection import mutual_info_regression
+from dataloader import DATA_LOADERS
 
-def calculate_fnn(data, tau, max_dim=15, R_tol=15.0, A_tol=2.0):
+def calculate_ffnn(time_series, tau, max_dim=20):
     """
-    实现论文中的 Kennel 算法计算虚假最近邻比例 [cite: 121]。
+    实现论文 Krakovská et al. (2015) Section 2.3 提出的 
+    False First Nearest Neighbour (FFNN) 算法。
+    
+    核心思想：
+    检查在 m 维空间的“第一最近邻”，在 m+1 维空间是否依然是“第一最近邻”。
+    如果是，则是真邻居；如果不是（名次变了），则是假邻居。
     """
-    # ... (在此处填入我上一条回复中的 FNN 代码) ...
-    return fnn_ratios
+    data = np.array(time_series).flatten()
+    N = len(data)
+    
+    ffnn_ratio = []
+    
+    # 我们需要比较 m 和 m+1，所以遍历到 max_dim
+    for m in range(1, max_dim + 1):
+        # ---------------------------------------------------------
+        # 步骤 1: 构建 m 维 和 m+1 维的相空间
+        # ---------------------------------------------------------
+        # 为了公平比较，必须使用相同的有效长度
+        # 随着维度增加，能用的数据点会减少。必须以最高维度为基准进行截断。
+        # 论文隐含逻辑：对齐索引 t
+        
+        valid_len = N - (max_dim + 1) * tau # 预留足够的长度给 m+1
+        if valid_len <= 0:
+            raise ValueError(f"数据太短，无法支持 max_dim={max_dim}")
+            
+        # 构建 m 维矩阵
+        Y_m = np.zeros((valid_len, m))
+        for i in range(m):
+            Y_m[:, i] = data[i*tau : i*tau + valid_len]
+            
+        # 构建 m+1 维矩阵
+        Y_m_plus_1 = np.zeros((valid_len, m + 1))
+        for i in range(m + 1):
+            Y_m_plus_1[:, i] = data[i*tau : i*tau + valid_len]
+            
+        # ---------------------------------------------------------
+        # 步骤 2: 在 m 维空间找最近邻 (First Nearest Neighbor)
+        # ---------------------------------------------------------
+        # n_neighbors=2，因为第0个邻居是它自己，第1个才是最近邻
+        nbrs_m = NearestNeighbors(n_neighbors=2, algorithm='auto').fit(Y_m)
+        indices_m = nbrs_m.kneighbors(Y_m, return_distance=False)
+        
+        # m 维空间中，第 i 个点的最近邻索引
+        nn_idx_m = indices_m[:, 1]
+        
+        # ---------------------------------------------------------
+        # 步骤 3: 在 m+1 维空间找最近邻
+        # ---------------------------------------------------------
+        nbrs_m1 = NearestNeighbors(n_neighbors=2, algorithm='auto').fit(Y_m_plus_1)
+        indices_m1 = nbrs_m1.kneighbors(Y_m_plus_1, return_distance=False)
+        
+        # m+1 维空间中，第 i 个点的最近邻索引
+        nn_idx_m1 = indices_m1[:, 1]
+        
+        # ---------------------------------------------------------
+        # 步骤 4: 比较 (Rank-based criterion)
+        # ---------------------------------------------------------
+        # 论文 Section 2.3: "Quantify... as a percentage of cases when the nearest neighbour...
+        # ceases to be the nearest neighbour... in the space of one higher dimension."
+        # 如果 nn_idx_m[i] != nn_idx_m1[i]，说明最近邻换人了 -> 它是假邻居
+        
+        false_neighbors_count = np.sum(nn_idx_m != nn_idx_m1)
+        ratio = false_neighbors_count / valid_len
+        
+        ffnn_ratio.append(ratio)
+        print(f"Dimension {m}->{m+1}: FFNN Ratio = {ratio:.4f}")
+
+    # 绘图
+    plt.figure(figsize=(8, 5))
+    dims = range(1, max_dim + 1)
+    plt.plot(dims, ffnn_ratio, 's-', color='darkblue', lw=2, label='FFNN (Paper Method)')
+    plt.xticks(dims)
+    
+    # 论文中没有固定的阈值，通常找曲线趋于平稳或接近0的拐点
+    # 但一般经验是低于 10% 或 5%
+    plt.axhline(0.10, color='gray', linestyle='--', alpha=0.5, label='10% Reference')
+    
+    plt.xlabel('Embedding Dimension (m)')
+    plt.ylabel('Fraction of False First Nearest Neighbours')
+    plt.title(f'FFNN Analysis (Paper Method, Tau={tau})')
+    plt.legend()
+    plt.grid(True)
+    plt.savefig(f"output/png/param_selector/ffnn_tau_{tau}.png")
+    # plt.show()
+    
+    return ffnn_ratio
 
 def find_optimal_tau_mi(time_series, max_lag=50):
     """
@@ -61,17 +144,23 @@ def find_optimal_tau_mi(time_series, max_lag=50):
 
 
 if __name__ == "__main__":
-    data = np.load("directed-abilene-zhang-5min-over-6months-ALL-native.npz")
-    data = data["trafficdemand"][:5000]
-    data = data[:, ~(data == 0).all(axis=0)]
-    data = np.log1p(data)
+    data_loader = DATA_LOADERS.get('network')
+    data = data_loader(0,8064)
+
+    # 找到方差最大（波动最剧烈、信息量最大）的那条链路
+    # target_idx = np.argmax(np.std(data, axis=0))
+    # representative_series = data[:, target_idx]
+
+    # 或者直接用总流量（如果所有链路同步性很高）
+    # representative_series = np.sum(data, axis=1)
+    representative_series = data[:, 0]
     
-    # 2. 确定 Tau
-    print("正在计算最佳 Tau...")
-    best_tau = find_optimal_tau_mi(data)
-    print(f"推荐 Tau: {best_tau}")
+    # 确定 Tau
+    # print("正在计算最佳 Tau...")
+    # best_tau = find_optimal_tau_mi(representative_series)
+    # print(f"推荐 Tau: {best_tau}")
     
-    # 3. 确定 E
+    # 确定 E
     # print(f"正在基于 Tau={best_tau} 计算最佳 E...")
-    # fnn_ratios = calculate_fnn(sample_series, tau=best_tau)
+    fnn_ratios = calculate_ffnn(representative_series, tau=2)
     # 此时你可以看着打印出的比例，或者弹出的图，来决定 E 是多少
