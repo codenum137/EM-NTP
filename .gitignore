@@ -1,8 +1,5 @@
+**/__pycache__/
 .vscode/
-directed-abilene-zhang-5min-over-6months-ALL-native
+data/
 output/
-Real-world dataset/
-demandMatrix-abilene-zhang-5min-20040301-0000.txt
-directed*
-*.csv
-Real-world dataset.zip
+inbox/

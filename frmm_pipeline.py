@@ -33,17 +33,20 @@ from dataloader import DATA_LOADERS
 
 @dataclass
 class ExperimentConfig:
-    dataset_name: str      # "traffic", "network", "lorenz"
-    embedding_method: str  # 默认方法
-    n_neighbors: int       # 新增：LLE 和 ISOMAP 专用
-    model_type: str        # "gpr", "krr"
-    embedding_dim: int     # 关键参数 E
-    tau: int               # 关键参数 tau
-    diffusion_dim: int     # 扩散维度
-    seed: int              # 随机种子
-    alpha: float           # 扩散映射归一化参数
-    sigma_k: float = None        # None 表示自动计算
-    test_size: float = 0.5 # 训练测试集划分比例
+    algorithm_type: str                 # "FRMM" or "LSTM"
+    lstm_epochs: int                    # LSTM 专用
+    arima_order: Tuple[int,int,int]     # ARIMA 专用
+    dataset_name: str                   # "traffic", "network", "lorenz"
+    embedding_method: str               # 默认方法
+    n_neighbors: int                    # 新增：LLE 和 ISOMAP 专用
+    model_type: str                     # "gpr", "krr"
+    embedding_dim: int                  # 关键参数 E
+    tau: int                            # 关键参数 tau
+    diffusion_dim: int                  # 扩散维度
+    seed: int                           # 随机种子
+    alpha: float                        # 扩散映射归一化参数
+    sigma_k: float = None               # None 表示自动计算
+    test_size: float = 0.5              # 训练测试集划分比例
 
 
 
@@ -344,66 +347,6 @@ def run_single_experiment(exp_config: ExperimentConfig) -> None:
 
     return result
 
-
-def evaluate_model(y_test: np.ndarray, y_pred: np.ndarray) -> Tuple[float, float, float]:
-    # Metrics
-    rmse = np.sqrt(mean_squared_error(y_test, y_pred))
-    normalized_rmse = rmse / np.std(y_test)
-    corr_matrix = np.corrcoef(np.column_stack((y_pred, y_test)).T)
-    correlation = corr_matrix[0, 1]
-
-    print(f"RMSE: {rmse:.4f}")
-    print(f"Normalized RMSE: {normalized_rmse:.4f}")
-    print(f"Correlation coefficient: {correlation:.4f}")
-
-    # Visualizations
-    fig, axes = plt.subplots(1, 3, figsize=(18, 5))
-
-    axes[0].scatter(
-        diffusion_features[:, 0],
-        diffusion_features[:, 1],
-        c=np.linspace(0, 1, len(diffusion_features)),
-        cmap="viridis",
-        s=5,
-    )
-    axes[0].set_title("Diffusion Map Embedding")
-    axes[0].set_xlabel("Component 1")
-    axes[0].set_ylabel("Component 2")
-
-    axes[1].plot(Y[:, 0], Y[:, 1], color="tab:orange")
-    axes[1].set_title("Reconstructed Lorenz Attractor")
-    axes[1].set_xlabel("Y[:,0]")
-    axes[1].set_ylabel("Y[:,1]")
-
-    axes[2].plot(
-        y_test,
-        label="Original",
-        color=(0.46, 0.67, 0.18),
-        linewidth=1.5,
-    )
-    axes[2].plot(
-        y_pred,
-        label="Predicted",
-        color=(1.0, 0.4, 0.9),
-        linewidth=2,
-    )
-    std_band = np.std(y_test)
-    indices = np.arange(len(y_test))
-    axes[2].fill_between(
-        indices,
-        y_test - std_band,
-        y_test + std_band,
-        color="k",
-        alpha=0.2,
-        label="±1 STD",
-    )
-    axes[2].set_xlabel("k")
-    axes[2].set_ylabel("Value")
-    axes[2].legend()
-
-    plt.tight_layout()
-    
-    plt.savefig("output/traffic_diffusion_map.png")
 
 def main():
     param_grid = {

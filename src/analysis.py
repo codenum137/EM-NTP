@@ -1,10 +1,42 @@
-# param_selector.py
+import pandas as pd
 import os
 import numpy as np
 import matplotlib.pyplot as plt
+from sklearn.metrics import mean_squared_error
+from scipy.stats import pearsonr
 from sklearn.neighbors import NearestNeighbors
 from sklearn.feature_selection import mutual_info_regression
-from dataloader import DATA_LOADERS
+
+from .dataloader import get_data_loader
+
+def analyze_experiment_results():
+    # 1. 加载数据
+    file_path = "output/csv/frmm_experiment_results_network_log_iso.csv"  # 你的文件名
+    df = pd.read_csv(file_path)
+
+    # 2. 过滤掉失败的实验 (如果有)
+    df = df.dropna(subset=['correlation', 'rmse'])
+    df = df[df['dataset_name'] == 'network']  # 示例过滤条件
+    df = df[(df['embedding_dim'] == 2) ]  # 示例过滤条件
+    # df = df[df["tau"] <=12]
+
+    # 3. 找出单次运行的“最高分” (仅供参考)
+    best_run = df.loc[df['correlation'].idxmax()]
+    print(f"🌟 单次最佳 correlation: {best_run['correlation']:.4f}")
+    print(f"   参数: E={best_run['embedding_dim']}, tau={best_run['tau']}, dim={best_run['diffusion_dim']}")
+
+    # 4. 真正重要的：按参数组合分组，看平均分
+    # 定义你的超参数列 (除了 seed 以外的所有变化参数)
+    param_cols = ['embedding_dim', 'tau','embedding_method'] 
+
+    # 计算每组参数的 平均值(mean) 和 标准差(std)
+    grouped = df.groupby(param_cols)[['correlation', 'rmse']].agg(['mean', 'std', 'count'])
+
+    # 5. 找到平均性能最好的前 5 组配置
+    top_configs = grouped.sort_values(('correlation', 'mean'), ascending=False)
+
+    print("\n🏆 平均表现最好的配置：")
+    print(top_configs)
 
 def calculate_ffnn(time_series, tau, max_dim=20):
     """
@@ -142,9 +174,8 @@ def find_optimal_tau_mi(time_series, max_lag=50):
     # plt.show()
     return optimal_tau
 
-
-if __name__ == "__main__":
-    data_loader = DATA_LOADERS.get('network')
+def param_select():
+    data_loader = get_data_loader('network')
     data = data_loader(8064,8064)
 
     # 找到方差最大（波动最剧烈、信息量最大）的那条链路
@@ -153,6 +184,8 @@ if __name__ == "__main__":
 
     # 或者直接用总流量（如果所有链路同步性很高）
     # representative_series = np.sum(data, axis=1)
+
+    # 使用第一条链路
     representative_series = data[:, 0]
     
     # 确定 Tau
@@ -164,3 +197,61 @@ if __name__ == "__main__":
     # print(f"正在基于 Tau={best_tau} 计算最佳 E...")
     fnn_ratios = calculate_ffnn(representative_series, tau=best_tau,max_dim=30)
     # 此时你可以看着打印出的比例，或者弹出的图，来决定 E 是多少
+
+def calculate_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict:
+    """
+    计算核心评估指标: RMSE, Normalized-RMSE, Pearson Correlation
+    """
+    # 确保是一维数组
+    y_true = np.asarray(y_true).flatten()
+    y_pred = np.asarray(y_pred).flatten()
+    
+    # 对齐长度 (防止 ARIMA 等预测长度微小差异)
+    min_len = min(len(y_true), len(y_pred))
+    y_true = y_true[:min_len]
+    y_pred = y_pred[:min_len]
+    
+    # 1. RMSE
+    rmse = np.sqrt(mean_squared_error(y_true, y_pred))
+    
+    # 2. Normalized RMSE (除以真实值的标准差)
+    std_val = np.std(y_true)
+    nrmse = rmse / std_val if std_val != 0 else 0.0
+    
+    # 3. Correlation
+    if len(y_pred) < 2:
+        corr = 0.0
+    else:
+        corr, _ = pearsonr(y_true, y_pred)
+        
+    return {
+        "rmse": rmse,
+        "nrmse": nrmse,
+        "correlation": corr
+    }
+
+def save_prediction_plot(y_true, y_pred, title, filename, output_dir="output/figures"):
+    """
+    绘制并保存时序预测对比图
+    """
+    if not os.path.exists(output_dir):
+        os.makedirs(output_dir)
+        
+    plt.figure(figsize=(12, 5))
+    plt.plot(y_true, label='Ground Truth', color='black', alpha=0.7, linewidth=1)
+    plt.plot(y_pred, label='Prediction', color='red', alpha=0.7, linewidth=1)
+    
+    plt.title(title)
+    plt.legend()
+    plt.xlabel("Time Step")
+    plt.ylabel("Traffic Value")
+    plt.grid(True, alpha=0.3)
+    
+    save_path = os.path.join(output_dir, filename)
+    plt.savefig(save_path, dpi=300, bbox_inches='tight')
+    plt.close() # 关闭画布释放内存
+
+
+if __name__ == "__main__":
+    # analyze_experiment_results()
+    param_select()
