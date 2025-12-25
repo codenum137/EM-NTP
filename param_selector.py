@@ -90,7 +90,7 @@ def calculate_ffnn(time_series, tau, max_dim=20):
     plt.title(f'FFNN Analysis (Paper Method, Tau={tau})')
     plt.legend()
     plt.grid(True)
-    plt.savefig(f"output/png/param_selector/ffnn_tau_{tau}.png")
+    plt.savefig(f"output/png/param_selector/ffnn_tau_{tau}_2th4w.png")
     # plt.show()
     
     return ffnn_ratio
@@ -138,14 +138,14 @@ def find_optimal_tau_mi(time_series, max_lag=50):
     plt.grid(True)
     if not os.path.exists("output/png/param_selector"):
         os.makedirs("output/png/param_selector")
-    plt.savefig("output/png/param_selector/mutual_information_vs_tau.png")
+    plt.savefig("output/png/param_selector/mutual_information_vs_tau_2th4w.png")
     # plt.show()
     return optimal_tau
 
 
 if __name__ == "__main__":
     data_loader = DATA_LOADERS.get('network')
-    data = data_loader(0,8064)
+    data = data_loader(8064,8064)
 
     # 找到方差最大（波动最剧烈、信息量最大）的那条链路
     # target_idx = np.argmax(np.std(data, axis=0))
@@ -156,11 +156,11 @@ if __name__ == "__main__":
     representative_series = data[:, 0]
     
     # 确定 Tau
-    # print("正在计算最佳 Tau...")
-    # best_tau = find_optimal_tau_mi(representative_series)
-    # print(f"推荐 Tau: {best_tau}")
+    print("正在计算最佳 Tau...")
+    best_tau = find_optimal_tau_mi(representative_series)
+    print(f"推荐 Tau: {best_tau}")
     
     # 确定 E
     # print(f"正在基于 Tau={best_tau} 计算最佳 E...")
-    fnn_ratios = calculate_ffnn(representative_series, tau=2)
+    fnn_ratios = calculate_ffnn(representative_series, tau=best_tau,max_dim=30)
     # 此时你可以看着打印出的比例，或者弹出的图，来决定 E 是多少

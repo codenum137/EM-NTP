@@ -259,7 +259,7 @@ def run_single_experiment(exp_config: ExperimentConfig) -> None:
     if data_loader is None:
         raise ValueError(f"Unknown dataset: {exp_config.dataset_name}")
     
-    data = data_loader()
+    data = data_loader(8064,8064) # 前四周数据似乎有缺失，所以从第四周开始取四周的数据
     
     # 标准化数据
     scaler_data = StandardScaler()
